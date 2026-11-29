@@ -38,6 +38,22 @@ function commonFunc<T, K>(interfaceName: string, data: T, method = 'post', isPar
 }
 
 /**
+ * 算法库分类目录（与 PC 算法管理同源）：本租户分类 + 多租户下的共享预置库，含 parentId/status/sortOrder。
+ * 旧的 /vlsAlgorithmRepository/list 只查本租户，新注册租户没有自己的算法库时会是空的。
+ */
+export function getAlgorithmCatalogCategories() {
+  return commonFunc('/vlsAlgorithmCatalog/categories', {}, 'GET')
+}
+
+/**
+ * 算法库分页：categoryId 含其下级分类，自动隐藏停用分类；记录带 imagePreviewUrl（上传封面的临时预览地址）。
+ * size 后端上限 100。
+ */
+export function getAlgorithmCatalogPage(params: { categoryId?: string; keyword?: string; type?: string; current: number; size: number }) {
+  return commonFunc('/vlsAlgorithmCatalog/algorithms', params, 'GET')
+}
+
+/**
  * 算法查询
  */
 export function getVlsAlgorithmRepositoryt(data) {

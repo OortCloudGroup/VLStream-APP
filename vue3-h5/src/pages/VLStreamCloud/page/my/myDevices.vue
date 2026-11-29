@@ -1,6 +1,6 @@
 <!--
   我的 → 我的设备：只列出当前用户添加的设备（按 createUser 匹配 VLStream 本地用户），
-  右下角 + 复用设备管理的新增设备表单。
+  右下角 + 复用视频 → 设备管理的「扫码添加」（DeviceClaim）。
 -->
 <template>
   <div class="page_container my_devices_page">

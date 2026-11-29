@@ -80,6 +80,36 @@ function accept(raw) {
   error.value = ''
   payload.value = { type: 'vlstream-claim-v1', deviceId: value.deviceId, claimProof: value.claimProof }
 }
+// 原生壳（Android/iOS/鸿蒙）提供的原生相机：WebView 实时取流不可用时兜底拍照识别
+function nativeCameraAvailable() {
+  const cap = window.Capacitor
+  return !!(cap?.isNativePlatform?.() && cap.Plugins?.Camera && window.androidFunUtils?.takePhoto)
+}
+async function decodeImage(src, ticket) {
+  decoder = decoder || (await import('jsqr')).default
+  const image = new Image()
+  await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = src })
+  if (ticket !== session) return
+  const raw = decode(image, image.naturalWidth, image.naturalHeight)
+  if (!raw) throw new Error(t('未识别到二维码，请重拍清晰、完整的设备标签。'))
+  accept(raw)
+}
+async function captureNative(ticket) {
+  starting.value = true
+  try {
+    const items = JSON.parse(await window.androidFunUtils.takePhoto({ srcType: 1, mQuality: 90, correctOrientation: true }) || '[]')
+    const src = items[0]?.base64 || items[0]?.filePath
+    if (ticket !== session || !src) return
+    await decodeImage(src, ticket)
+  } catch (failure) {
+    // 用户在原生相机里点了取消，不当作错误
+    if (ticket === session && !/cancel/i.test(failure?.message || '')) {
+      error.value = failure?.message || t('摄像头不可用，请允许访问或选择二维码照片。')
+    }
+  } finally {
+    if (ticket === session) starting.value = false
+  }
+}
 async function start() {
   reset()
   const ticket = session
@@ -108,7 +138,10 @@ async function start() {
     }
     tick()
   } catch {
-    if (ticket === session) { stop(); error.value = t('摄像头不可用，请允许访问或选择二维码照片。') }
+    if (ticket !== session) return
+    stop()
+    if (nativeCameraAvailable()) { await captureNative(session); return }
+    error.value = t('摄像头不可用，请允许访问或选择二维码照片。')
   }
 }
 async function readPhoto(event) {
@@ -119,13 +152,7 @@ async function readPhoto(event) {
   const ticket = session
   const url = URL.createObjectURL(file)
   try {
-    decoder = (await import('jsqr')).default
-    const image = new Image()
-    await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = url })
-    if (ticket !== session) return
-    const raw = decode(image, image.naturalWidth, image.naturalHeight)
-    if (!raw) throw new Error(t('未识别到二维码，请重拍清晰、完整的设备标签。'))
-    accept(raw)
+    await decodeImage(url, ticket)
   } catch (failure) {
     if (ticket === session) error.value = failure.message || t('无法读取照片')
   } finally { URL.revokeObjectURL(url) }
@@ -140,7 +167,8 @@ async function claim() {
     showToast(t('设备已添加'))
     emit('saved')
   } catch (failure) {
-    error.value = failure.response?.data?.msg || failure.message || t('添加设备失败')
+    // 拦截器对 HTTP 错误 reject 的是字符串（如「连接 超时」），不是 Error
+    error.value = (typeof failure === 'string' && failure) || failure?.response?.data?.msg || failure?.message || t('添加设备失败')
   } finally { saving.value = false }
 }
 onBeforeUnmount(reset)

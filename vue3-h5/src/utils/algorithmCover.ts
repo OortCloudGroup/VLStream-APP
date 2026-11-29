@@ -28,6 +28,26 @@ const escapeXml = (value: string) => value
   .replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;')
 
+// —— 与 PC 端 utils/algorithmCover.js 保持一致的封面解析 ——
+// 上传封面：imageUrl 存 minio:// 对象引用，展示必须用后端每次列表现生成的 imagePreviewUrl；
+// 预置算法：imageUrl 为 builtin://algorithm-covers/<库目录>/<算法名>.webp，图片随前端打包（src/assets/algorithm-covers，从 PC 端同步）。
+const BUILTIN_COVER_PREFIX = 'builtin://algorithm-covers/'
+// 旧版本把生成的 300x200 SVG 色卡存进了 imageUrl，按“无封面”处理
+const LEGACY_GENERATED_COVER_PREFIX = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjIwMCIg'
+const builtinCovers = import.meta.glob('../assets/algorithm-covers/*/*.webp', {
+  eager: true, import: 'default', query: '?url'
+}) as Record<string, string>
+
+/** 算法封面地址；没有可用封面时返回空串，由调用方用色卡兜底 */
+export function algorithmImageUrl(algorithm: { imagePreviewUrl?: string; imageUrl?: string } | null | undefined) {
+  const url = String(algorithm?.imagePreviewUrl || algorithm?.imageUrl || '').trim()
+  if (url.startsWith(BUILTIN_COVER_PREFIX)) {
+    return builtinCovers[`../assets/algorithm-covers/${url.slice(BUILTIN_COVER_PREFIX.length)}`] || ''
+  }
+  if (url.startsWith('minio://') || url.startsWith(LEGACY_GENERATED_COVER_PREFIX)) return ''
+  return url
+}
+
 export function algorithmCoverFallback(id: any, repositoryId: any, name = '') {
   const index = (toSeed(id) + toSeed(repositoryId)) % COVER_COLORS.length
   const [from, to] = COVER_COLORS[index]

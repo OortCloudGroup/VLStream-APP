@@ -71,11 +71,10 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, watch } from 'vue'
-import { getVlsAlgorithmRepositoryt, getVlsAlgorithmt } from '@/api/VLStreamCloud/algorithm'
+import { getAlgorithmCatalogCategories, getAlgorithmCatalogPage } from '@/api/VLStreamCloud/algorithm'
 import OortPopup from '@/components/popup/oort_popup.vue'
 import AlgorithmDispatch from './AlgorithmDispatch.vue'
-import { algorithmCoverFallback } from '@/utils/algorithmCover'
-import { useUserStore } from '@/store/modules/useraPaas'
+import { algorithmCoverFallback, algorithmImageUrl } from '@/utils/algorithmCover'
 
 type TabKey = string
 
@@ -97,8 +96,6 @@ const currentAlgo = ref<AlgoItem | null>(null)
 
 const tabs = ref<{ name: TabKey; title: string; repositoryId: string | number }[]>([])
 
-const store = useUserStore()
-
 // 分页 & 刷新状态
 const refreshing = ref(false)
 const loading = ref(false)
@@ -106,27 +103,22 @@ const finished = ref(false)
 const page = ref(1)
 const pageSize = ref(10)
 
-// 获取算法仓库列表
+// 获取算法库分类：与 PC「算法管理」平铺导航一致，tab 为启用的一级分类（含共享预置库），
+// 选中后后端按该分类及其下级分类查询。分类 ID 是 Java Long，一律按字符串处理。
 const fetchAlgorithmRepository = async() => {
-  // 后端默认 10 条分页，不传 size 会让算法仓库 tab 少两个
-  const params = { current: 1, size: 200 }
-  const res: any = await getVlsAlgorithmRepositoryt(params)
-  if (res && res.code === 200 && res.data && Array.isArray(res.data.records)) {
-    // 后端列表按 create_time 倒序，与管理端展示顺序不一致；
-    // 管理端配置了 sortOrder，这里按 sortOrder 升序稳定排序（未配置的排在最后）
-    const records = [...res.data.records].sort(
-      (a: any, b: any) => (a.sortOrder ?? Number.MAX_SAFE_INTEGER) - (b.sortOrder ?? Number.MAX_SAFE_INTEGER)
-    )
-
-    tabs.value = records.map((item: any) => ({
-      // 仓库类型会重复（10 个仓库都是 basic），用 id 做 tab 名才能切到各自的算法
-      name: String(item.id),
-      title: item.name || item.repositoryType || '未命名仓库',
-      repositoryId: item.id
-    }))
-
-    if (!activeTab.value && tabs.value.length > 0) {
-      activeTab.value = tabs.value[0].name
+  const res: any = await getAlgorithmCatalogCategories()
+  if (res && res.code === 200 && Array.isArray(res.data)) {
+    // 后端已按 sortOrder、id 排好序
+    tabs.value = res.data
+      .filter((item: any) => !item.parentId || String(item.parentId) === '0')
+      .filter((item: any) => Number(item.status) === 1)
+      .map((item: any) => ({
+        name: String(item.id),
+        title: item.name || '未命名仓库',
+        repositoryId: String(item.id)
+      }))
+    if (!tabs.value.some(tab => tab.name === activeTab.value)) {
+      activeTab.value = tabs.value[0]?.name || ''
     }
   } else {
     allAlgos.value = []
@@ -143,13 +135,11 @@ const fetchAlgorithmListByActiveTab = async() => {
   }
 
   try {
-    const params: any = {
-      repositoryId: currentTab.repositoryId,
-      accessToken: store.userInfo?.accessToken,
+    const res: any = await getAlgorithmCatalogPage({
+      categoryId: String(currentTab.repositoryId),
       current: page.value,
       size: pageSize.value
-    }
-    const res: any = await getVlsAlgorithmt(params)
+    })
     if (res && res.code === 200 && res.data && Array.isArray(res.data.records)) {
       const list = res.data.records.map((item: any, index: number) => {
         const id = item.id ?? index
@@ -159,8 +149,8 @@ const fetchAlgorithmListByActiveTab = async() => {
           id,
           name,
           desc: item.description || '',
-          // imageUrl 常为空或指向已失效对象，缺图时用色卡兜底
-          cover: item.imageUrl || fallback,
+          // 上传封面用 imagePreviewUrl、预置封面用随包图片；都没有时用色卡兜底
+          cover: algorithmImageUrl(item) || fallback,
           coverFallback: fallback
         }
       })
@@ -226,13 +216,21 @@ const onLoad = () => {
   fetchAlgorithmListByActiveTab()
 }
 
-// 下拉刷新
-const onRefresh = () => {
+// 下拉刷新：分类和算法一起重新拉取（后台改了分类/封面后，下拉即可同步；封面预览地址也会重新签发）
+const onRefresh = async() => {
   refreshing.value = true
   finished.value = false
   page.value = 1
   allAlgos.value = []
-  fetchAlgorithmListByActiveTab()
+  const before = activeTab.value
+  try {
+    await fetchAlgorithmRepository()
+  } catch (e) {
+    // 分类刷新失败时沿用现有 tab
+  }
+  // 分类刷新导致切 tab 时由 watch(activeTab) 负责拉取，避免重复请求
+  if (activeTab.value === before) fetchAlgorithmListByActiveTab()
+  else refreshing.value = false
 }
 </script>
 

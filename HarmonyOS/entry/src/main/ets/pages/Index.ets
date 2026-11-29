@@ -1,5 +1,5 @@
 import { MainPage, pageBackPress, pageHideEvent, pageShowEvent, MainPageOnBackPress, PluginEntry } from 'harmony-capacitor';
-import { common } from '@kit.AbilityKit';
+import { abilityAccessCtrl, common, Permissions } from '@kit.AbilityKit';
 import { preferences } from '@kit.ArkData';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError } from '@kit.BasicServicesKit';
@@ -29,6 +29,36 @@ struct Index {
       pluginObject: this.nativeBridge
     }
   ];
+
+  // WebView 内 getUserMedia（如「扫码添加设备」的实时取景）的权限申请。
+  // harmony-capacitor 的 MainPage 默认 onPermissionRequest 是空实现，请求永远得不到应答，
+  // 导致 H5 打开摄像头失败/挂起；这里先向用户申请系统相机权限，再授予 Web 组件。
+  // 仅放行摄像头：麦克风未在 module.json5 声明，含音频的请求一律拒绝。
+  onWebPermissionRequest: (event: OnPermissionRequestEvent, parentPage?: object) => void =
+    (event: OnPermissionRequestEvent, parentPage?: object): void => {
+      const resources: Array<string> = event.request.getAccessibleResource();
+      const videoOnly: boolean = resources.length > 0 &&
+        resources.every((r: string): boolean => r === ProtectedResourceType.VIDEO_CAPTURE);
+      if (!videoOnly) {
+        event.request.deny();
+        return;
+      }
+      const ctx: common.UIAbilityContext = this.getUIContext().getHostContext() as common.UIAbilityContext;
+      const permissions: Array<Permissions> = ['ohos.permission.CAMERA'];
+      abilityAccessCtrl.createAtManager().requestPermissionsFromUser(ctx, permissions)
+        .then((result): void => {
+          const granted: boolean = result.authResults.every((status: number): boolean => status === 0);
+          if (granted) {
+            event.request.grant(resources);
+          } else {
+            event.request.deny();
+          }
+        })
+        .catch((e: BusinessError): void => {
+          hilog.warn(DOMAIN, TAG, 'request camera permission failed: %{public}s', e.message);
+          event.request.deny();
+        });
+    };
 
   // Timestamp of the last back press on the home page (double-press to exit)
   private lastBackPressTime: number = 0;
@@ -135,7 +165,12 @@ struct Index {
       if (this.privacyAgreed) {
         // 默认加载 rawfile/www/index.html（vue3-h5 离线包）；
         // backPress 传入 MainPage，由其在 aboutToAppear 里绑定 webview 的历史回退
-        MainPage({ isWebDebug: false, capacitorPlugins: this.capacitorPlugins, backPress: this.mainPageOnBackPress })
+        MainPage({
+          isWebDebug: false,
+          capacitorPlugins: this.capacitorPlugins,
+          backPress: this.mainPageOnBackPress,
+          onPermissionRequest: this.onWebPermissionRequest
+        })
       } else {
         // 未同意隐私政策：仅显示品牌占位背景，不创建 Web 组件、不发起任何加载
         Column() {

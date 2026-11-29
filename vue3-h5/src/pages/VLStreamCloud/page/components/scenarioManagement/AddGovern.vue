@@ -528,7 +528,7 @@ import { ref, computed, onMounted } from 'vue'
 import { saveVlsMobileSceneGovernanceImmediate, saveVlsMobileSceneGovernanceLoop } from '@/api/VLStreamCloud/sceneManagement'
 import { getDeviceList } from '@/api/VLStreamCloud/device'
 import { definitionDataGroupList } from '@/api/VLStreamCloud/region'
-import { getVlsAlgorithmRepositoryt, getVlsAlgorithmt } from '@/api/VLStreamCloud/algorithm'
+import { getAlgorithmCatalogCategories, getAlgorithmCatalogPage } from '@/api/VLStreamCloud/algorithm'
 import config from '@/config'
 import { useUserStore } from '@/store/modules/useraPaas'
 import CommonExpressions from '@/components/commonExpressions.vue'
@@ -725,14 +725,16 @@ const fetchDevices = async() => {
 // 获取算法仓库（级联第一层）
 const fetchAlgoRepos = async() => {
   try {
-    // 后端默认只返回 10 条分页，不带 size 会悄悄漏掉后面的算法仓库
-    const res = await getVlsAlgorithmRepositoryt({ current: 1, size: 200 })
-    if (res && res.code === 200 && res.data && Array.isArray(res.data.records)) {
-      algoOptions.value = res.data.records.map((item) => ({
-        value: item.id, // 仓库ID
-        text: item.name || t('未命名算法库'),
-        children: []
-      }))
+    // 与算法仓库页同源：启用的一级分类（含多租户共享预置库），ID 按字符串处理
+    const res = await getAlgorithmCatalogCategories()
+    if (res && res.code === 200 && Array.isArray(res.data)) {
+      algoOptions.value = res.data
+        .filter((item) => (!item.parentId || String(item.parentId) === '0') && Number(item.status) === 1)
+        .map((item) => ({
+          value: String(item.id), // 分类ID
+          text: item.name || t('未命名算法库'),
+          children: []
+        }))
     } else {
       algoOptions.value = []
     }
@@ -971,7 +973,8 @@ const onAlgoChange = async({ selectedOptions }) => {
   if (!repoId) return
 
   try {
-    const res = await getVlsAlgorithmt({ repositoryId: repoId, current: 1, size: 200 })
+    // 含下级分类的算法；后端单页上限 100
+    const res = await getAlgorithmCatalogPage({ categoryId: String(repoId), current: 1, size: 100 })
     if (res && res.code === 200 && res.data && Array.isArray(res.data.records)) {
       last.children = res.data.records.map((item) => ({
         value: item.id,

@@ -46,8 +46,8 @@
       </div>
     </div>
 
-    <!-- 单租户：设备由视频平台推送接入，不提供业务表手工新增入口 -->
-    <div v-if="!isLocalAuth" class="fab" @click="onAdd">
+    <!-- 新增设备：与视频 → 设备管理的「扫码添加」一致，扫描设备认领码归入当前租户 -->
+    <div class="fab" @click="onAdd">
       <span class="fab-plus">+</span>
     </div>
 
@@ -59,9 +59,9 @@
       />
     </oort-popup>
 
-    <oort-popup v-model="showAdd" position="right" style="width: 100%;height: 100%;" teleport="body">
-      <EditDevice v-if="showAdd" @saved="fetchDevices" @close="showAdd = false" />
-    </oort-popup>
+    <van-popup v-model:show="showAdd" position="bottom" round teleport="body" :close-on-click-overlay="false">
+      <DeviceClaim v-if="showAdd" @close="showAdd = false" @saved="onClaimed" />
+    </van-popup>
   </div>
 </template>
 
@@ -71,7 +71,7 @@ import { useI18n } from 'vue-i18n'
 import { closeToast, showToast } from 'vant'
 import OortPopup from '@/components/popup/oort_popup.vue'
 import CameraDetail from '@/pages/VLStreamCloud/page/components/cameraDetail/CameraDetail.vue'
-import EditDevice from '../deviceManagement/EditDevice.vue'
+import DeviceClaim from './DeviceClaim.vue'
 import { getDeviceList } from '@/api/VLStreamCloud/device'
 import { getWvpVlsDeviceList } from '@/api/VLStreamCloud/wvp'
 import { resolveWvpDeviceRow } from '@/utils/wvpDevice'
@@ -109,9 +109,6 @@ const myUserId = ref('')
 // 后端 /vlsDeviceInfo/page 的 SQL 不做条件过滤，标签/关键字统一在前端匹配
 const filteredRows = computed(() => {
   let list = rows.value
-  if (props.mineOnly) {
-    list = myUserId.value ? list.filter(row => String(row.createUser || '') === myUserId.value) : []
-  }
   if (props.tagName) {
     list = list.filter(row => String(row.tag || '') === String(props.tagName))
   }
@@ -123,13 +120,49 @@ const filteredRows = computed(() => {
   )
 })
 
-// WVP 行无 status 字段，归一化在线状态供模板判断
+// WVP 行无 status 字段，归一化在线状态供模板判断；fromWvp 标记行本身就是 WVP 设备行
 const normalizeWvpRow = (row) => ({
   ...row,
-  status: row.online === true ? '1' : '0'
+  status: row.online === true ? '1' : '0',
+  fromWvp: true
 })
 
+/**
+ * 我的设备 = 本人扫码认领的 WVP 设备 + 业务表里本人创建的设备（仅多租户），按设备 ID 去重、WVP 行优先。
+ * - WVP 认领人（claimed_by）存的是 WVP 会话身份（联邦用户为合成 ID），与 VLS 用户 ID 不同，
+ *   因此由 WVP 列表接口按 mine=true 在服务端过滤，并逐行返回 claimedByMe；
+ *   前端再按 claimedByMe === true 兜底，旧版 WVP 忽略 mine 参数时不会把全租户设备当成自己的。
+ * - 业务表按 createUser 匹配 VLStream 本地用户 ID。
+ * 两个来源互不影响：任一请求失败仍展示另一个来源的结果。
+ */
+const fetchMine = async() => {
+  if (!isLocalAuth && !myUserId.value) myUserId.value = await ensureVlstreamUserId()
+  const [wvp, business] = await Promise.allSettled([
+    getWvpVlsDeviceList({ pageNum: 1, pageSize: 200, mine: true }),
+    isLocalAuth || !myUserId.value
+      ? Promise.resolve(null)
+      : getDeviceList({ accessToken: store.userInfo?.accessToken, current: 1, size: 200 })
+  ])
+  const wvpRows = wvp.status === 'fulfilled' && wvp.value?.code === 200 && Array.isArray(wvp.value.rows)
+    ? wvp.value.rows.filter(row => row.claimedByMe === true).map(normalizeWvpRow)
+    : []
+  const records = business.status === 'fulfilled' && business.value?.code === 200 ? business.value.data?.records : null
+  const claimed = new Set(wvpRows.map(row => String(row.deviceId)))
+  const businessRows = Array.isArray(records)
+    ? records.filter(row => String(row.createUser ?? '') === myUserId.value && !claimed.has(String(row.deviceId)))
+    : []
+  rows.value = [...wvpRows, ...businessRows]
+}
+
 const fetchDevices = async() => {
+  if (props.mineOnly) {
+    try {
+      await fetchMine()
+    } finally {
+      loaded.value = true
+    }
+    return
+  }
   if (isLocalAuth) {
     // 真实设备源：WVP VLStream 协议设备（RuoYi 分页格式 { code, rows }）
     const res = await getWvpVlsDeviceList({ pageNum: 1, pageSize: 200 })
@@ -138,9 +171,6 @@ const fetchDevices = async() => {
     }
     loaded.value = true
     return
-  }
-  if (props.mineOnly && !myUserId.value) {
-    myUserId.value = await ensureVlstreamUserId()
   }
   const params = {
     accessToken: store.userInfo?.accessToken,
@@ -164,8 +194,8 @@ const currentRow = ref(null)
 
 // 点击设备打开摄像头详情
 const openDetail = async(row) => {
-  // 单租户：列表行本身就是 WVP 设备行，无需再按序列号解析
-  if (isLocalAuth) {
+  // 单租户 / 扫码认领的设备：列表行本身就是 WVP 设备行，无需再按序列号解析
+  if (isLocalAuth || row.fromWvp) {
     currentRow.value = row
     showDetail.value = true
     return
@@ -195,6 +225,11 @@ const openDetail = async(row) => {
 
 const onAdd = () => {
   showAdd.value = true
+}
+
+const onClaimed = () => {
+  showAdd.value = false
+  fetchDevices()
 }
 
 </script>

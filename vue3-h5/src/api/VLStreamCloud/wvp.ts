@@ -71,6 +71,12 @@ export function cancelDeviceFirmware(rowId, requestId) {
   return commonFunc(`/vlstream/device/${rowId}/firmware-upgrades/${encodeURIComponent(requestId)}/cancel`, {})
 }
 
+// 认领失败（400 码无效 / 403 凭据无效 / 409 已有归属 / 503 密钥未配置）由扫码弹窗就地提示，不再弹全局 toast
 export function claimWvpDevice(payload: { type: string; deviceId: string; claimProof: string }) {
-  return commonFunc('/vlstream/device/claim', payload)
+  return request({
+    url: config.URL + config.gateWay + 'apaas-wvp-server/vlstream/device/claim',
+    method: 'post',
+    data: payload,
+    silentError: true
+  })
 }

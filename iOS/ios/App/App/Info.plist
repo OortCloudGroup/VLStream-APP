@@ -45,7 +45,7 @@
 		</dict>
 	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>VLStream 需要使用相机以拍摄上传图片/视频</string>
+	<string>VLStream 需要使用相机以拍摄上传图片/视频、扫描设备二维码添加设备</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>VLStream 需要获取您的位置以提供地图与定位服务</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
