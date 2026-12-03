@@ -90,6 +90,7 @@ import { getAppLocale, setAppLocale } from '@/lang/index'
 import config from '@/config'
 import LineIcon from '@/pages/VLStreamCloud/page/components/LineIcon.vue'
 import { getUserInfo } from '@/api/login/indexapaas'
+import { deleteSelf } from '@/api/VLStreamCloud/accountDeletion'
 
 const { t } = useI18n()
 
@@ -220,8 +221,6 @@ const onFileChange = (event) => {
 
 // ========= 设置菜单 =========
 const showSettings = ref(false)
-// 注销客服电话：与隐私政策「个人信息保护投诉渠道」登记号码一致
-const servicePhone = '13723775143'
 const settingsActions = computed(() => [
   { name: t('语言设置'), key: 'language' },
   { name: '注销账号', color: '#ee0a24', key: 'deleteAccount' },
@@ -250,21 +249,44 @@ const onMenuClick = (item) => {
   }
 }
 
+// 注销中标记，防止连点重复提交
+const deleting = ref(false)
+
+// 账号自助注销：App 内直接完成，无需客服、无需额外注册或密码（App Store 5.1.1(v)）
+const onDeleteAccount = async() => {
+  if (deleting.value) return
+  try {
+    await showConfirmDialog({
+      title: t('注销账号'),
+      message: t('注销后账号及关联的个人信息将被删除，且无法恢复。此操作不可撤销，请确认继续。'),
+      confirmButtonText: t('确认注销'),
+      cancelButtonText: t('取消'),
+      confirmButtonColor: '#ee0a24'
+    })
+  } catch (e) {
+    return
+  }
+
+  deleting.value = true
+  try {
+    showToast({ type: 'loading', message: t('正在注销…'), duration: 0, forbidClick: true })
+    await deleteSelf()
+    // 服务端已删除账号，清本地登录态回到登录页
+    store.removeStoreToken()
+    showToast(t('账号已注销'))
+    location.reload()
+  } catch (e) {
+    const msg = e?.response?.data?.msg || e?.msg || t('注销失败，请稍后重试')
+    showToast(msg)
+  } finally {
+    deleting.value = false
+  }
+}
+
 const onSettingsSelect = async(action) => {
   showSettings.value = false
-  // 注销账号：电话联系客服办理（App 内不直接删除，符合隐私政策声明）
   if (action.key === 'deleteAccount') {
-    try {
-      await showConfirmDialog({
-        title: '注销账号',
-        message: `注销账号请联系客服办理，将删除账号及关联个人信息。\n客服电话：${servicePhone}\n（工作日 9:00-18:00）`,
-        confirmButtonText: '拨打客服电话',
-        cancelButtonText: '取消'
-      })
-    } catch (e) {
-      return
-    }
-    window.location.href = `tel:${servicePhone}`
+    await onDeleteAccount()
     return
   }
 

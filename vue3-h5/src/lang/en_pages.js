@@ -419,5 +419,10 @@ export default {
   '请输入搜索关键词': 'Enter search keyword',
   '预算金额': 'Budget Amount',
   '项目编号': 'Project No.',
-  '切换模块': 'Switch Module'
+  '切换模块': 'Switch Module',
+  '确认注销': 'Confirm Deletion',
+  '注销后账号及关联的个人信息将被删除，且无法恢复。此操作不可撤销，请确认继续。': 'Deleting your account will permanently remove your account and all associated personal information. This action cannot be undone. Please confirm to continue.',
+  '正在注销…': 'Deleting account…',
+  '账号已注销': 'Account deleted',
+  '注销失败，请稍后重试': 'Deletion failed, please try again later'
 }
